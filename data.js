@@ -1,9 +1,24 @@
 const Datos = (() => {
   const API = "https://pvsdhiwqsighannawfln.supabase.co/functions/v1/api";
-  const STORAGE_PUBLICA = "https://pvsdhiwqsighannawfln.supabase.co/storage/v1/object/public/archivos";
-  const CLAVE_KEY = "boda_clave";
+  const TOKEN_KEY = "boda_sesion";
 
-  let claveResuelta = null; // promesa que resuelve con una clave ya validada
+  // Solo se guarda el token de sesion (caduca). La clave nunca queda guardada.
+  let token = localStorage.getItem(TOKEN_KEY) || "";
+  let sesionLista = null;
+
+  function guardarToken(t) {
+    token = t;
+    localStorage.setItem(TOKEN_KEY, t);
+    // La sesion ya esta lista con este token: evita que quede cacheado uno viejo
+    // (pasaba al cambiar la clave, que rota el token en el servidor).
+    sesionLista = Promise.resolve(t);
+  }
+
+  function olvidarToken() {
+    token = "";
+    localStorage.removeItem(TOKEN_KEY);
+    sesionLista = null;
+  }
 
   function inyectarEstilosGate() {
     if (document.getElementById("gate-estilos")) return;
@@ -11,21 +26,26 @@ const Datos = (() => {
     style.id = "gate-estilos";
     style.textContent = `
       #gate-clave { position: fixed; inset: 0; background: #2b2320; display: flex;
-        align-items: center; justify-content: center; z-index: 9999; font-family: system-ui, sans-serif; }
-      #gate-clave .gate-box { background: #fff; border-radius: 14px; padding: 32px 28px; width: min(320px, 88vw);
-        text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
-      #gate-clave h2 { margin: 0 0 4px; font-size: 20px; }
-      #gate-clave p { margin: 0 0 16px; color: #666; font-size: 13.5px; }
-      #gate-clave input { width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 15px;
-        border: 1.5px solid #ccc; border-radius: 8px; margin-bottom: 10px; }
-      #gate-clave button { width: 100%; padding: 10px 12px; font-size: 15px; font-weight: 600;
-        border: none; border-radius: 8px; background: #b5564a; color: #fff; cursor: pointer; }
-      #gate-clave .gate-error { color: #c0392b; font-size: 12.5px; min-height: 16px; margin-top: 8px; }
+        align-items: center; justify-content: center; z-index: 9999;
+        font-family: system-ui, -apple-system, sans-serif;
+        padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+      #gate-clave .gate-box { background: #fff; border-radius: 16px; padding: 30px 24px;
+        width: min(340px, 100%); text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+      #gate-clave h2 { margin: 0 0 4px; font-size: 21px; }
+      #gate-clave p { margin: 0 0 18px; color: #666; font-size: 13.5px; line-height: 1.45; }
+      #gate-clave input { width: 100%; box-sizing: border-box; padding: 13px 14px; font-size: 16px;
+        border: 1.5px solid #ccc; border-radius: 10px; margin-bottom: 10px; }
+      #gate-clave input:focus { outline: none; border-color: #b5564a; }
+      #gate-clave button { width: 100%; padding: 13px 14px; font-size: 16px; font-weight: 600;
+        border: none; border-radius: 10px; background: #b5564a; color: #fff; cursor: pointer;
+        min-height: 48px; -webkit-appearance: none; }
+      #gate-clave button:disabled { opacity: .6; }
+      #gate-clave .gate-error { color: #c0392b; font-size: 13px; min-height: 18px; margin-top: 10px; }
     `;
     document.head.appendChild(style);
   }
 
-  function mostrarPantallaClave(mensajeError) {
+  function pedirClave(mensajeError) {
     inyectarEstilosGate();
     return new Promise((resolve) => {
       let overlay = document.getElementById("gate-clave");
@@ -35,8 +55,9 @@ const Datos = (() => {
         overlay.innerHTML = `
           <div class="gate-box">
             <h2>Cathi &amp; Mati</h2>
-            <p>Ingresa la clave para ver la planificación</p>
-            <input type="password" id="gate-input" autocomplete="current-password" inputmode="text">
+            <p>Ingresa la clave compartida para ver la planificación</p>
+            <input type="password" id="gate-input" autocomplete="current-password"
+                   autocapitalize="off" autocorrect="off" spellcheck="false">
             <button id="gate-btn" type="button">Entrar</button>
             <div class="gate-error" id="gate-error"></div>
           </div>`;
@@ -47,77 +68,88 @@ const Datos = (() => {
       const btn = overlay.querySelector("#gate-btn");
       const err = overlay.querySelector("#gate-error");
       err.textContent = mensajeError || "";
+      btn.disabled = false;
+      btn.textContent = "Entrar";
       input.value = "";
       const enviar = () => {
         const v = input.value.trim();
         if (!v) return;
+        btn.disabled = true;
+        btn.textContent = "Entrando…";
         resolve(v);
       };
       btn.onclick = enviar;
       input.onkeydown = (e) => { if (e.key === "Enter") enviar(); };
-      setTimeout(() => input.focus(), 30);
+      setTimeout(() => input.focus(), 40);
     });
   }
 
-  function ocultarPantallaClave() {
+  function ocultarGate() {
     const overlay = document.getElementById("gate-clave");
     if (overlay) overlay.style.display = "none";
   }
 
-  async function probarClave(clave) {
-    try {
-      const res = await fetch(`${API}?recurso=data&nombre=config`, { headers: { "x-app-password": clave } });
-      return res.status !== 401;
-    } catch (e) {
-      return false;
-    }
+  async function login(clave) {
+    const res = await fetch(`${API}?recurso=login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clave }),
+    });
+    if (res.status === 429) return { error: "Demasiados intentos fallidos. Espera unos minutos." };
+    if (res.status === 401) return { error: "Clave incorrecta. Intenta de nuevo." };
+    if (!res.ok) return { error: "No se pudo conectar. Revisa tu internet." };
+    const data = await res.json();
+    return { token: data.token };
   }
 
-  async function asegurarClave() {
-    if (claveResuelta) return claveResuelta;
-    claveResuelta = (async () => {
-      let clave = localStorage.getItem(CLAVE_KEY) || "";
+  async function asegurarSesion() {
+    if (sesionLista) return sesionLista;
+    sesionLista = (async () => {
+      if (token) {
+        const res = await fetch(`${API}?recurso=data&nombre=config`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }).catch(() => null);
+        if (res && res.ok) { ocultarGate(); return token; }
+        olvidarToken();
+      }
       let mensaje = "";
       while (true) {
-        if (clave) {
-          const ok = await probarClave(clave);
-          if (ok) {
-            localStorage.setItem(CLAVE_KEY, clave);
-            ocultarPantallaClave();
-            return clave;
-          }
-          mensaje = "Clave incorrecta. Intenta de nuevo.";
-          localStorage.removeItem(CLAVE_KEY);
+        const clave = await pedirClave(mensaje);
+        const r = await login(clave);
+        if (r.token) {
+          guardarToken(r.token);
+          ocultarGate();
+          return r.token;
         }
-        clave = await mostrarPantallaClave(mensaje);
+        mensaje = r.error;
       }
     })();
-    return claveResuelta;
+    return sesionLista;
   }
 
-  async function conClave(url, opts = {}) {
-    let clave = await asegurarClave();
-    const armar = (c) => Object.assign({}, opts, {
-      headers: Object.assign({}, opts.headers, { "x-app-password": c }),
+  async function conSesion(url, opts = {}) {
+    await asegurarSesion();
+    // Se lee el token vigente en el momento de cada intento, no una copia.
+    const armar = () => Object.assign({}, opts, {
+      headers: Object.assign({}, opts.headers, { Authorization: `Bearer ${token}` }),
     });
-    let res = await fetch(url, armar(clave));
+    let res = await fetch(url, armar());
     if (res.status === 401) {
-      localStorage.removeItem(CLAVE_KEY);
-      claveResuelta = null;
-      clave = await asegurarClave();
-      res = await fetch(url, armar(clave));
+      olvidarToken();
+      await asegurarSesion();
+      res = await fetch(url, armar());
     }
     return res;
   }
 
   async function get(nombre) {
-    const res = await conClave(`${API}?recurso=data&nombre=${encodeURIComponent(nombre)}`);
+    const res = await conSesion(`${API}?recurso=data&nombre=${encodeURIComponent(nombre)}`);
     if (!res.ok) throw new Error(`No se pudo leer ${nombre}`);
     return res.json();
   }
 
   async function guardar(nombre, obj) {
-    const res = await conClave(`${API}?recurso=data&nombre=${encodeURIComponent(nombre)}`, {
+    const res = await conSesion(`${API}?recurso=data&nombre=${encodeURIComponent(nombre)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(obj),
@@ -130,16 +162,19 @@ const Datos = (() => {
     const form = new FormData();
     form.append("file", file);
     if (carpeta) form.append("carpeta", carpeta);
-    const res = await conClave(`${API}?recurso=upload&tipo=${encodeURIComponent(tipo)}`, {
+    const res = await conSesion(`${API}?recurso=upload&tipo=${encodeURIComponent(tipo)}`, {
       method: "POST",
       body: form,
     });
-    if (!res.ok) throw new Error("No se pudo subir el archivo");
+    if (!res.ok) {
+      const detalle = await res.json().catch(() => ({}));
+      throw new Error(detalle.error || "No se pudo subir el archivo");
+    }
     return res.json();
   }
 
   async function borrarArchivo(ruta) {
-    const res = await conClave(`${API}?recurso=delete-file`, {
+    const res = await conSesion(`${API}?recurso=delete-file`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ruta }),
@@ -148,8 +183,28 @@ const Datos = (() => {
     return res.json();
   }
 
+  // Los archivos ya no son publicos: esta URL pasa por la API, que valida el
+  // token y redirige a un enlace firmado que caduca en 2 minutos.
   function rutaArchivo(ruta) {
-    return `${STORAGE_PUBLICA}/${ruta}`;
+    if (!ruta) return "";
+    return `${API}?recurso=file&ruta=${encodeURIComponent(ruta)}&t=${encodeURIComponent(token)}`;
+  }
+
+  async function cambiarClave(actual, nueva) {
+    const res = await conSesion(`${API}?recurso=cambiar-clave`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actual, nueva }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { error: data.error || "No se pudo cambiar la clave" };
+    if (data.token) guardarToken(data.token);
+    return { ok: true };
+  }
+
+  function cerrarSesion() {
+    olvidarToken();
+    location.reload();
   }
 
   function uuid() {
@@ -157,5 +212,5 @@ const Datos = (() => {
     return "id-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
   }
 
-  return { get, guardar, subirArchivo, borrarArchivo, rutaArchivo, uuid };
+  return { get, guardar, subirArchivo, borrarArchivo, rutaArchivo, cambiarClave, cerrarSesion, uuid };
 })();

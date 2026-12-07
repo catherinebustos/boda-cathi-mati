@@ -123,22 +123,75 @@ const ModConfig = (() => {
     location.reload();
   }
 
+  const RECURSOS = ["config", ...Object.keys(RECURSOS_VACIOS)];
+
+  async function onDescargarRespaldo() {
+    const btn = rootEl.querySelector("#btn-respaldo");
+    if (btn) { btn.disabled = true; btn.textContent = "Preparando…"; }
+    try {
+      const respaldo = { version: 1, fecha: new Date().toISOString(), datos: {} };
+      for (const nombre of RECURSOS) respaldo.datos[nombre] = await Datos.get(nombre);
+      const blob = new Blob([JSON.stringify(respaldo, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `respaldo-boda-${Utils.hoyISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast("Respaldo descargado");
+    } catch (err) {
+      alert("No se pudo generar el respaldo: " + err.message);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "⬇ Descargar respaldo (.json)"; }
+    }
+  }
+
   async function onRestaurar(e) {
     const file = e.target.files[0];
     if (!file) return;
-    if (!confirm("Esto reemplaza TODOS los datos actuales por los del respaldo elegido. ¿Continuar?")) {
-      e.target.value = "";
-      return;
-    }
-    const form = new FormData();
-    form.append("file", file);
+    e.target.value = "";
+    if (!confirm("Esto reemplaza TODOS los datos actuales por los del respaldo elegido. ¿Continuar?")) return;
     try {
-      const res = await fetch("/api/backup/import", { method: "POST", body: form });
-      if (!res.ok) throw new Error("Respuesta no válida del servidor");
+      const respaldo = JSON.parse(await file.text());
+      if (!respaldo || typeof respaldo.datos !== "object") throw new Error("El archivo no es un respaldo válido");
+      for (const nombre of Object.keys(respaldo.datos)) {
+        if (RECURSOS.includes(nombre)) await Datos.guardar(nombre, respaldo.datos[nombre]);
+      }
       toast("Respaldo restaurado");
       location.reload();
     } catch (err) {
       alert("No se pudo restaurar el respaldo: " + err.message);
+    }
+  }
+
+  async function onCambiarClave() {
+    const actual = rootEl.querySelector("#clave-actual").value;
+    const nueva = rootEl.querySelector("#clave-nueva").value;
+    const repetir = rootEl.querySelector("#clave-repetir").value;
+    if (!actual || !nueva) { alert("Completá la clave actual y la nueva."); return; }
+    if (nueva.length < 10) { alert("La clave nueva necesita al menos 10 caracteres."); return; }
+    if (nueva !== repetir) { alert("La clave nueva y su repetición no coinciden."); return; }
+    if (!confirm("Al cambiar la clave, todos los que estén usando la app van a tener que volver a entrar con la clave nueva. ¿Continuar?")) return;
+
+    const btn = rootEl.querySelector("#btn-cambiar-clave");
+    btn.disabled = true;
+    try {
+      const r = await Datos.cambiarClave(actual, nueva);
+      if (r.error) { alert(r.error); return; }
+      toast("Clave actualizada");
+      paint();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function onCopiarLink() {
+    const url = location.origin + location.pathname;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast("Link copiado");
+    } catch (err) {
+      prompt("Copiá este link:", url);
     }
   }
 
@@ -188,10 +241,10 @@ const ModConfig = (() => {
 
       <div class="card" style="max-width:560px;margin-top:16px">
         <h3>Respaldo y datos</h3>
-        <p class="muted" style="font-size:13px">Descarga una copia de seguridad de toda tu información (todos los módulos, imágenes y archivos) o restaura una copia anterior.</p>
+        <p class="muted" style="font-size:13px">Descarga una copia de toda la información (invitados, mesas, presupuesto, tareas, etc.) o restaura una copia anterior. Las fotos y archivos subidos quedan siempre guardados en la nube.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px">
-          <a class="btn btn-primary" href="/api/backup/export" download>⬇ Descargar respaldo (.zip)</a>
-          <label class="btn" style="cursor:pointer">⬆ Restaurar desde respaldo<input type="file" id="input-restaurar" accept=".zip" style="display:none"></label>
+          <button type="button" class="btn btn-primary" id="btn-respaldo">⬇ Descargar respaldo (.json)</button>
+          <label class="btn" style="cursor:pointer">⬆ Restaurar desde respaldo<input type="file" id="input-restaurar" accept=".json,application/json" style="display:none"></label>
         </div>
         <p class="muted" style="font-size:13px">¿Quieres ver la app con datos de ejemplo antes de empezar a cargar los tuyos?</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
@@ -201,43 +254,44 @@ const ModConfig = (() => {
       </div>
 
       <div class="card" style="max-width:560px;margin-top:16px">
-        <h3>${Icon("wifi","icon-sm")} Compartir la app</h3>
-        <p class="muted" style="font-size:13px">Accedan a esta misma app desde el celular escaneando un código QR.</p>
+        <h3>${Icon("globe","icon-sm")} Compartir la app</h3>
+        <p class="muted" style="font-size:13px">Pasá este link y la clave a quien necesite ver o editar la planificación. Todos ven la misma información, al instante.</p>
+        <div class="qr-url" style="margin:10px 0;word-break:break-all">${Utils.escapeHtml(location.origin + location.pathname)}</div>
+        <button type="button" class="btn btn-sm" id="btn-copiar-link">Copiar link</button>
 
-        <div style="margin-top:14px">
-          <div class="field-label" style="margin-bottom:6px">En tu red WiFi (recomendado)</div>
-          <div id="qr-lan" class="qr-box"><span class="muted" style="font-size:13px">Buscando la dirección en tu red…</span></div>
+        <div style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px">
+          <div class="field-label" style="margin-bottom:6px">Instalarla en el celular</div>
+          <p class="muted" style="font-size:12.5px">
+            <b>iPhone:</b> abrí el link en Safari → botón Compartir → "Agregar a inicio".<br>
+            <b>Android:</b> abrí el link en Chrome → menú ⋮ → "Instalar aplicación".<br>
+            Queda con su propio ícono, como una app normal.
+          </p>
         </div>
 
         <div style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px">
-          <div class="field-label" style="margin-bottom:6px">Protección con contraseña</div>
-          <p class="muted" style="font-size:12.5px">Recomendado antes de compartir fuera de tu WiFi: pide usuario y contraseña para entrar a la app. Es HTTP simple (sin cifrado) — protege de miradas casuales, no de alguien espiando la red.</p>
-          <div class="grid cols-2" style="margin-top:8px">
-            <div class="field">
-              <label class="field-label">Usuario</label>
-              <input class="input" id="compartir-usuario" value="${Utils.escapeHtml(data.compartir.usuario || "")}">
-            </div>
-            <div class="field">
-              <label class="field-label">Contraseña ${data.compartir.claveHash ? "(dejar vacío para no cambiarla)" : ""}</label>
-              <input class="input" type="password" id="compartir-clave" autocomplete="new-password">
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;margin:8px 0">
-            <input type="checkbox" id="compartir-protegido" ${data.compartir.protegido ? "checked" : ""}>
-            <label for="compartir-protegido" style="font-size:13px">Exigir usuario y contraseña para entrar a la app</label>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-guardar-proteccion">Guardar protección</button>
-        </div>
-
-        <div style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px">
-          <div class="field-label" style="margin-bottom:6px">${Icon("globe","icon-sm")} Desde fuera de tu WiFi (internet)</div>
-          <p class="muted" style="font-size:12.5px">Requiere configurar tu router: reenviar (port forwarding) el puerto local de arriba hacia la IP de este PC en tu red. El paso exacto varía según el modelo de router — buscá "port forwarding" + la marca del tuyo. Sin ese paso, este QR no va a funcionar.</p>
+          <div class="field-label" style="margin-bottom:6px">Cambiar la clave compartida</div>
+          <p class="muted" style="font-size:12.5px">Al cambiarla, todos tendrán que volver a entrar con la clave nueva. Usá al menos 10 caracteres.</p>
           <div class="field">
-            <label class="field-label">Puerto externo (el que abriste en el router)</label>
-            <input class="input" type="number" id="compartir-puerto-externo" value="${data.compartir.puertoExterno || ""}" placeholder="Igual al puerto local si no cambiaste nada">
+            <label class="field-label">Clave actual</label>
+            <input class="input" type="password" id="clave-actual" autocomplete="current-password">
           </div>
-          <button type="button" class="btn btn-sm" id="btn-detectar-ip">Detectar mi IP pública y generar QR</button>
-          <div id="qr-internet" class="qr-box" style="margin-top:12px"></div>
+          <div class="grid cols-2">
+            <div class="field">
+              <label class="field-label">Clave nueva</label>
+              <input class="input" type="password" id="clave-nueva" autocomplete="new-password">
+            </div>
+            <div class="field">
+              <label class="field-label">Repetir clave nueva</label>
+              <input class="input" type="password" id="clave-repetir" autocomplete="new-password">
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-cambiar-clave">Cambiar clave</button>
+        </div>
+
+        <div style="margin-top:20px;border-top:1px solid var(--line);padding-top:16px">
+          <div class="field-label" style="margin-bottom:6px">Esta sesión</div>
+          <p class="muted" style="font-size:12.5px">Cerrá la sesión si usaste la app en un dispositivo prestado o compartido.</p>
+          <button type="button" class="btn btn-sm" id="btn-cerrar-sesion">Cerrar sesión en este dispositivo</button>
         </div>
       </div>`;
   }
@@ -257,105 +311,26 @@ const ModConfig = (() => {
     toast("Configuración guardada");
   }
 
-  function qrBoxHtml(url, nota) {
-    return `
-      <img src="https://api.qrserver.com/v1/create-qr-code/?size=170x170&data=${encodeURIComponent(url)}" alt="Código QR" width="170" height="170">
-      <div class="qr-url">${Utils.escapeHtml(url)}</div>
-      <p class="muted" style="font-size:11.5px">${nota}</p>`;
-  }
-
-  async function cargarInfoRed() {
-    const el = rootEl.querySelector("#qr-lan");
-    if (!el) return;
-    try {
-      const res = await fetch("/api/network-info");
-      if (!res.ok) throw new Error();
-      const info = await res.json();
-      const url = `http://${info.lanIp}:${info.puerto}/`;
-      el.innerHTML = qrBoxHtml(url, "El celular tiene que estar conectado al mismo WiFi que este PC.");
-      const puertoInput = rootEl.querySelector("#compartir-puerto-externo");
-      if (puertoInput) puertoInput.placeholder = `Igual al puerto local (${info.puerto}) si no cambiaste nada`;
-    } catch (err) {
-      el.innerHTML = `<span class="muted" style="font-size:13px">No se pudo detectar la dirección en tu red.</span>`;
-    }
-  }
-
-  async function sha256Hex(texto) {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(texto));
-    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  function saltAleatorio() {
-    const arr = new Uint8Array(16);
-    crypto.getRandomValues(arr);
-    return Array.from(arr).map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-
-  async function onGuardarProteccion() {
-    const usuario = rootEl.querySelector("#compartir-usuario").value.trim();
-    const clave = rootEl.querySelector("#compartir-clave").value;
-    const protegido = rootEl.querySelector("#compartir-protegido").checked;
-
-    if (protegido) {
-      if (!usuario) { alert("Ingresá un usuario."); return; }
-      if (!clave && !data.compartir.claveHash) { alert("Ingresá una contraseña."); return; }
-    }
-    data.compartir.usuario = usuario;
-    if (clave) {
-      data.compartir.salt = saltAleatorio();
-      data.compartir.claveHash = await sha256Hex(data.compartir.salt + clave);
-    }
-    data.compartir.protegido = protegido;
-    await Datos.guardar("config", data);
-    toast("Protección guardada");
-    paint();
-  }
-
-  async function onDetectarIpPublica() {
-    const el = rootEl.querySelector("#qr-internet");
-    const puertoExternoInput = rootEl.querySelector("#compartir-puerto-externo");
-    if (!data.compartir.protegido) {
-      if (!confirm("No activaste la protección con contraseña. Cualquiera con el link va a poder ver y editar los datos de la boda. ¿Igual querés continuar?")) return;
-    }
-    let puertoExterno = Number(puertoExternoInput.value);
-    if (!puertoExterno) {
-      try {
-        const info = await (await fetch("/api/network-info")).json();
-        puertoExterno = info.puerto;
-      } catch (err) { /* sin dato de respaldo */ }
-    }
-    if (!puertoExterno) { alert("Indicá el puerto externo que configuraste en el router."); return; }
-
-    el.innerHTML = `<span class="muted" style="font-size:13px">Detectando IP pública…</span>`;
-    try {
-      const res = await fetch("https://api.ipify.org?format=json");
-      if (!res.ok) throw new Error();
-      const { ip } = await res.json();
-      const url = `http://${ip}:${puertoExterno}/`;
-      el.innerHTML = qrBoxHtml(url, "Funciona solo si configuraste el reenvío de puertos en tu router. Es HTTP simple, sin cifrado.");
-      data.compartir.puertoExterno = puertoExterno;
-      await Datos.guardar("config", data);
-    } catch (err) {
-      el.innerHTML = `<span class="muted" style="font-size:13px">No se pudo detectar la IP pública (¿hay conexión a internet?).</span>`;
-    }
-  }
-
   function paint() {
     rootEl.innerHTML = template();
     rootEl.querySelector("#form-config").addEventListener("submit", onSubmit);
+    rootEl.querySelector("#btn-respaldo")?.addEventListener("click", onDescargarRespaldo);
     rootEl.querySelector("#input-restaurar")?.addEventListener("change", onRestaurar);
     rootEl.querySelector('[data-action="cargar-ejemplo"]')?.addEventListener("click", onCargarEjemplo);
     rootEl.querySelector('[data-action="vaciar-datos"]')?.addEventListener("click", onVaciarDatos);
-    rootEl.querySelector("#btn-guardar-proteccion")?.addEventListener("click", onGuardarProteccion);
-    rootEl.querySelector("#btn-detectar-ip")?.addEventListener("click", onDetectarIpPublica);
-    cargarInfoRed();
+    rootEl.querySelector("#btn-copiar-link")?.addEventListener("click", onCopiarLink);
+    rootEl.querySelector("#btn-cambiar-clave")?.addEventListener("click", onCambiarClave);
+    rootEl.querySelector("#btn-cerrar-sesion")?.addEventListener("click", () => {
+      if (confirm("¿Cerrar sesión en este dispositivo? Vas a tener que ingresar la clave de nuevo.")) Datos.cerrarSesion();
+    });
   }
 
   async function render(root) {
     rootEl = root;
     root.innerHTML = `<div class="card">Cargando…</div>`;
     data = ESTADO.config ? JSON.parse(JSON.stringify(ESTADO.config)) : await Datos.get("config");
-    if (!data.compartir) data.compartir = { protegido: false, usuario: "", salt: "", claveHash: "", puertoExterno: null };
+    // "compartir" era de la version con servidor local: ya no se usa.
+    delete data.compartir;
     if (data.fotoUrl === undefined) data.fotoUrl = null;
     paint();
   }

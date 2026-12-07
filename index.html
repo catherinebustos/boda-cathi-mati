@@ -3,7 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <title>Cathi &amp; Mati — Matrimonio</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Planificación del matrimonio de Cathi y Mati">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#b5564a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Boda">
+<meta name="format-detection" content="telephone=no">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -29,5 +40,10 @@
   <script src="modules/documentos.js"></script>
   <script src="modules/musica.js"></script>
   <script src="app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+    }
+  </script>
 </body>
 </html>

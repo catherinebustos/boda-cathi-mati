@@ -3,6 +3,7 @@ const ModMesas = (() => {
   let invitados = { items: [] };
   let rootEl = null;
   let soloConfirmados = true;
+  let seleccionado = null; // invitado elegido con un toque, para sentarlo sin arrastrar
 
   const num = (x) => Number(x) || 0;
   const personas = (it) => 1 + num(it.acompanantes);
@@ -26,9 +27,14 @@ const ModMesas = (() => {
   function ocupacion(mesaId) {
     return deMesa(mesaId).reduce((a, i) => a + personas(i), 0);
   }
+  function nombreDe(invId) {
+    const it = (invitados.items || []).find((x) => x.id === invId);
+    return it ? it.nombre : "";
+  }
 
   function chip(it, enMesa) {
-    return `<div class="chip" draggable="true" data-inv="${it.id}">
+    const sel = seleccionado === it.id ? " seleccionado" : "";
+    return `<div class="chip${sel}" draggable="true" data-inv="${it.id}" data-action="seleccionar" role="button" tabindex="0">
       <span>${Utils.escapeHtml(it.nombre)}</span>
       ${num(it.acompanantes) > 0 ? `<span class="meta">+${num(it.acompanantes)}</span>` : ""}
       ${it.confirmacion !== "si" ? `<span class="meta" title="sin confirmar">?</span>` : ""}
@@ -52,7 +58,7 @@ const ModMesas = (() => {
       </div>
 
       <div class="topbar">
-        <div><h2>${Icon("table")} Mesas</h2><div class="muted">Arrastra invitados a cada mesa para organizar el salón</div></div>
+        <div><h2>${Icon("table")} Mesas</h2><div class="muted">Toca un invitado y luego la mesa donde va (o arrástralo, en el computador)</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn no-print" data-action="imprimir">${Icon("print","icon-sm")} Vista imprimible</button>
           <button class="btn btn-primary no-print" data-action="nueva-mesa">+ Nueva mesa</button>
@@ -70,6 +76,11 @@ const ModMesas = (() => {
           ${pool.length === 0 ? `<span class="muted" style="font-size:12.5px">Todos los invitados están asignados ${Icon("heart","icon-sm")}</span>` : pool.map((it) => chip(it, false)).join("")}
         </div>
       </div>
+
+      ${seleccionado ? `<div class="barra-seleccion no-print">
+        <span>Elegido: <b>${Utils.escapeHtml(nombreDe(seleccionado))}</b> — ahora toca la mesa donde va</span>
+        <button class="btn btn-sm" data-action="cancelar-seleccion">Cancelar</button>
+      </div>` : ""}
 
       ${
         mesas.length === 0
@@ -198,6 +209,7 @@ const ModMesas = (() => {
     rootEl.innerHTML = `<div id="mesas-root">${template()}</div>`;
     const cont = document.getElementById("mesas-root");
     cont.addEventListener("click", onClick);
+    cont.addEventListener("click", onToqueZona);
     cont.addEventListener("change", onChange);
     wireDnD(cont);
   }
@@ -227,8 +239,28 @@ const ModMesas = (() => {
         paint();
       }
     } else if (a === "quitar") {
+      seleccionado = null;
       await asignar(btn.dataset.inv, null);
+    } else if (a === "cancelar-seleccion") {
+      seleccionado = null;
+      paint();
+    } else if (a === "seleccionar") {
+      // Un toque elige al invitado; el siguiente toque en una mesa lo sienta ahí.
+      seleccionado = seleccionado === btn.dataset.inv ? null : btn.dataset.inv;
+      paint();
     }
+  }
+
+  // Tocar una mesa (o el área "Sin asignar") mueve al invitado elegido.
+  async function onToqueZona(e) {
+    if (!seleccionado) return;
+    if (e.target.closest("[data-action]")) return; // botones propios de la mesa
+    const zona = e.target.closest("[data-mesa]");
+    if (!zona) return;
+    const invId = seleccionado;
+    seleccionado = null;
+    await asignar(invId, zona.dataset.mesa || null);
+    toast(zona.dataset.mesa ? "Invitado sentado" : "Invitado sin asignar");
   }
 
   async function render(root) {
