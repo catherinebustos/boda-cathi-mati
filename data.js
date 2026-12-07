@@ -90,26 +90,49 @@ const Datos = (() => {
   }
 
   async function login(clave) {
-    const res = await fetch(`${API}?recurso=login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ clave }),
-    });
+    let res;
+    try {
+      res = await fetch(`${API}?recurso=login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clave }),
+      });
+    } catch (err) {
+      // Sin internet, o el servidor tardo en despertar: no es culpa de la clave.
+      return { error: "No se pudo conectar. Revisa tu internet y probá de nuevo." };
+    }
     if (res.status === 429) return { error: "Demasiados intentos fallidos. Espera unos minutos." };
     if (res.status === 401) return { error: "Clave incorrecta. Intenta de nuevo." };
     if (!res.ok) return { error: "No se pudo conectar. Revisa tu internet." };
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+    if (!data.token) return { error: "No se pudo conectar. Revisa tu internet." };
     return { token: data.token };
+  }
+
+  // Comprueba el token guardado. Devuelve "ok", "invalido" (hay que volver a
+  // entrar) o "sin-red" (el token puede seguir sirviendo, no hay que borrarlo).
+  async function revisarToken() {
+    let res;
+    try {
+      res = await fetch(`${API}?recurso=data&nombre=config`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch (err) {
+      return "sin-red";
+    }
+    if (res.ok) return "ok";
+    if (res.status === 401) return "invalido";
+    return "sin-red";
   }
 
   async function asegurarSesion() {
     if (sesionLista) return sesionLista;
     sesionLista = (async () => {
       if (token) {
-        const res = await fetch(`${API}?recurso=data&nombre=config`, {
-          headers: { Authorization: `Bearer ${token}` },
-        }).catch(() => null);
-        if (res && res.ok) { ocultarGate(); return token; }
+        const estado = await revisarToken();
+        // Solo se descarta el token si el servidor dijo que no vale.
+        // Un corte de internet no tiene que obligar a tipear la clave de nuevo.
+        if (estado === "ok" || estado === "sin-red") { ocultarGate(); return token; }
         olvidarToken();
       }
       let mensaje = "";
@@ -124,6 +147,9 @@ const Datos = (() => {
         mensaje = r.error;
       }
     })();
+    // Si algo inesperado falla, la sesion no queda rota para siempre:
+    // se limpia la cache y el proximo intento vuelve a empezar.
+    sesionLista.catch(() => { sesionLista = null; });
     return sesionLista;
   }
 
@@ -133,7 +159,15 @@ const Datos = (() => {
     const armar = () => Object.assign({}, opts, {
       headers: Object.assign({}, opts.headers, { Authorization: `Bearer ${token}` }),
     });
-    let res = await fetch(url, armar());
+    // Un reintento ante fallo de red: la primera llamada del dia despierta al
+    // servidor y a veces se corta justo en ese arranque.
+    let res;
+    try {
+      res = await fetch(url, armar());
+    } catch (err) {
+      await new Promise((r) => setTimeout(r, 1200));
+      res = await fetch(url, armar());
+    }
     if (res.status === 401) {
       olvidarToken();
       await asegurarSesion();

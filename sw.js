@@ -1,6 +1,6 @@
 // Service worker: guarda la app (no los datos) para que abra rapido y sin internet.
 // Al cambiar cualquier archivo hay que subir VERSION para que todos reciban la nueva.
-const VERSION = "v4";
+const VERSION = "v5";
 const CACHE = `boda-${VERSION}`;
 
 const ARCHIVOS = [
@@ -32,8 +32,20 @@ const ARCHIVOS = [
 ];
 
 self.addEventListener("install", (e) => {
+  // cache: "reload" obliga a bajar cada archivo de la red, salteando la cache
+  // del navegador. Sin esto se guardaba la copia VIEJA de los archivos y la app
+  // seguia corriendo codigo viejo aunque el sitio ya estuviera actualizado.
+  // Se guarda archivo por archivo con fetch + put: si uno falla, la instalacion
+  // sigue igual (con addAll, un solo archivo caido dejaba la app sin service
+  // worker). Se usa fetch en vez de cache.add porque anda en todos los Safari.
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.all(ARCHIVOS.map((u) =>
+        fetch(new Request(u, { cache: "reload" }))
+          .then((res) => (res.ok ? c.put(u, res) : null))
+          .catch(() => null)
+      )))
+      .then(() => self.skipWaiting())
   );
 });
 
