@@ -256,6 +256,11 @@ const ModConfig = (() => {
       <div class="card" style="max-width:560px;margin-top:16px">
         <h3>${Icon("globe","icon-sm")} Compartir la app</h3>
         <p class="muted" style="font-size:13px">Pasá este link y la clave a quien necesite ver o editar la planificación. Todos ven la misma información, al instante.</p>
+        <p class="muted" style="font-size:12.5px">
+          Funciona desde cualquier lugar: el celular en casa, con datos móviles, en otra ciudad o
+          desde otro computador. <b>No hace falta estar en la misma red Wi-Fi ni configurar nada en el router</b>
+          — eso era necesario con la versión vieja, que corría en el PC de casa.
+        </p>
         <div class="qr-url" style="margin:10px 0;word-break:break-all">${Utils.escapeHtml(location.origin + location.pathname)}</div>
         <button type="button" class="btn btn-sm" id="btn-copiar-link">Copiar link</button>
 
