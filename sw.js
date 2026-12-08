@@ -1,6 +1,6 @@
 // Service worker: guarda la app (no los datos) para que abra rapido y sin internet.
 // Al cambiar cualquier archivo hay que subir VERSION para que todos reciban la nueva.
-const VERSION = "v7";
+const VERSION = "v8";
 const CACHE = `boda-${VERSION}`;
 
 const ARCHIVOS = [

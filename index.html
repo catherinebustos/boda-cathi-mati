@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Boda">
 <meta name="format-detection" content="telephone=no">
 <link rel="stylesheet" href="styles.css">
@@ -42,7 +42,28 @@
   <script src="app.js"></script>
   <script>
     if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("sw.js").then((reg) => {
+          // La app instalada puede quedar abierta dias sin recargar: revisamos
+          // si hay version nueva cada vez que vuelve a primer plano y cada
+          // pocos minutos mientras esta abierta.
+          document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible") reg.update();
+          });
+          setInterval(() => reg.update(), 5 * 60 * 1000);
+        }).catch(() => {});
+
+        // Cuando el service worker nuevo toma el control, ya dejo los archivos
+        // nuevos listos en la cache: recargamos solos para que se vea al tiro
+        // (sin esperar a que la persona cierre y abra la app de nuevo).
+        let refrescando = false;
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          if (refrescando) return;
+          refrescando = true;
+          if (typeof toast === "function") toast("Actualizando a la nueva versión…");
+          setTimeout(() => location.reload(), 500);
+        });
+      });
     }
   </script>
 </body>
