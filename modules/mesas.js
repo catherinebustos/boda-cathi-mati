@@ -58,7 +58,7 @@ const ModMesas = (() => {
       </div>
 
       <div class="topbar">
-        <div><h2>${Icon("table")} Mesas</h2><div class="muted">Toca un invitado y luego la mesa donde va (o arrástralo, en el computador)</div></div>
+        <div><h2>${Icon("table")} Mesas</h2><div class="muted">Toca una mesa para ver quién se sienta ahí. Para asignar: toca un invitado y luego la mesa (o arrástralo, en el computador)</div></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn no-print" data-action="imprimir">${Icon("print","icon-sm")} Vista imprimible</button>
           <button class="btn btn-primary no-print" data-action="nueva-mesa">+ Nueva mesa</button>
@@ -162,6 +162,48 @@ const ModMesas = (() => {
     });
   }
 
+  // Detalle de una mesa: quién está sentado ahí. Se abre al tocar la mesa
+  // (cuando no hay nadie elegido para sentar — ver onClick).
+  function mostrarDetalleMesa(mesaId) {
+    const m = (data.items || []).find((x) => x.id === mesaId);
+    if (!m) return;
+    const gente = deMesa(mesaId);
+    const ocup = ocupacion(mesaId);
+    const cap = num(m.capacidad);
+    UI.abrirModal(`
+      <div class="modal-head">
+        <div>
+          <h3 style="margin-bottom:2px">${Utils.escapeHtml(m.nombre)}</h3>
+          <div class="muted" style="font-size:12.5px">${FORMAS[m.forma] || m.forma || ""} · ${ocup}/${cap || "∞"} personas</div>
+        </div>
+        <button class="btn btn-ghost btn-sm" onclick="UI.cerrarModal()">${Icon("x","icon-sm")}</button>
+      </div>
+      ${
+        gente.length === 0
+          ? `<div class="empty-state" style="padding:30px 10px"><div class="ic">${Icon("users","icon-lg")}</div>Todavía no hay invitados en esta mesa.</div>`
+          : `<div>${gente.map((it) => `
+              <div class="file-row">
+                <div>
+                  <div>${Utils.escapeHtml(it.nombre)}</div>
+                  ${num(it.acompanantes) > 0 ? `<div class="muted" style="font-size:12px">+${num(it.acompanantes)} acompañante${num(it.acompanantes) > 1 ? "s" : ""}</div>` : ""}
+                </div>
+                <button class="btn btn-ghost btn-sm btn-danger" data-action="quitar-desde-modal" data-inv="${it.id}">${Icon("x","icon-sm")}</button>
+              </div>`).join("")}</div>`
+      }
+      <div style="display:flex;gap:8px;margin-top:16px">
+        <button class="btn" type="button" id="btn-editar-desde-modal">Editar mesa</button>
+      </div>
+    `);
+    document.getElementById("modal-backdrop").addEventListener("click", async (e) => {
+      const b = e.target.closest("[data-action='quitar-desde-modal']");
+      if (!b) return;
+      await asignar(b.dataset.inv, null);
+      toast("Invitado sin asignar");
+      UI.cerrarModal();
+    });
+    document.getElementById("btn-editar-desde-modal").addEventListener("click", () => modalMesa(m));
+  }
+
   async function asignar(invId, mesaId) {
     const it = (invitados.items || []).find((x) => x.id === invId);
     if (!it) return;
@@ -222,6 +264,14 @@ const ModMesas = (() => {
   }
 
   async function onClick(e) {
+    // Tocar la mesa (fuera de sus botones) muestra quién está sentado ahí,
+    // salvo que haya un invitado elegido para sentar: ahí el toque lo sienta
+    // (eso lo maneja onToqueZona, que corre después de este listener).
+    const card = e.target.closest(".mesa-card");
+    if (card && !seleccionado && !e.target.closest("[data-action]")) {
+      mostrarDetalleMesa(card.dataset.mesa);
+      return;
+    }
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
     const a = btn.dataset.action;

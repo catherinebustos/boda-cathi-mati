@@ -189,17 +189,23 @@ a:hover { color: var(--rose-ink); }
   background: var(--rose); border-radius: 3px;
 }
 
-.menu-toggle {
-  display: none; position: fixed; top: 14px; left: 14px; z-index: 60;
-  width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--card); box-shadow: var(--shadow); align-items: center; justify-content: center;
-  font-size: 19px; color: var(--ink); cursor: pointer;
-}
 .sidebar-overlay {
   position: fixed; inset: 0; background: rgba(20, 14, 10, .42); z-index: 45;
   opacity: 0; pointer-events: none; transition: opacity .2s var(--ease);
 }
 .sidebar-overlay.show { opacity: 1; pointer-events: auto; }
+
+/* Barra de navegación inferior (solo celular, ver media query 860px) */
+.bottom-nav { display: none; }
+.bottom-nav-item {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; padding: 6px 2px; border-radius: 12px; color: var(--muted);
+  font-size: 10.8px; font-weight: 600; min-height: 52px; cursor: pointer; user-select: none;
+  transition: color .15s var(--ease), background .15s var(--ease);
+}
+.bottom-nav-item .icon { width: 21px; height: 21px; vertical-align: 0; }
+.bottom-nav-item.active { color: var(--accent-dark); }
+.bottom-nav-item:active { background: var(--bg-alt); }
 
 .content { flex: 1; min-width: 0; padding: 28px 34px 60px; }
 .topbar {
@@ -230,7 +236,7 @@ a:hover { color: var(--rose-ink); }
 .kpi .label { font-size: 12.5px; color: var(--muted); }
 
 .btn {
-  display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line);
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--line);
   background: var(--card); color: var(--ink); padding: 10px 17px; border-radius: 99px;
   font-size: 13.5px; font-weight: 600; cursor: pointer; font-family: var(--font-body);
   min-height: 40px; transition: border-color .18s var(--ease), background .18s var(--ease), box-shadow .18s var(--ease), transform .12s var(--ease);
@@ -283,7 +289,7 @@ table.table tr:hover td { background: var(--bg-alt); }
 
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(30, 20, 15, .4); display: flex;
-  align-items: center; justify-content: center; z-index: 50; padding: 20px;
+  align-items: center; justify-content: center; z-index: 60; padding: 20px;
   animation: fadeIn .15s var(--ease);
 }
 .modal {
@@ -472,20 +478,36 @@ table.table tr:hover td { background: var(--bg-alt); }
 .cron-row:last-child .cron-bar { display: none; }
 .cron-cont { padding-bottom: 22px; }
 
-/* Responsive: sidebar colapsable en mobile */
+/* Responsive: en celular la navegación pasa a una barra inferior fija (como
+   una app nativa) y el menú lateral queda para "Más", con las secciones que
+   no entran en la barra. */
 @media (max-width: 860px) {
-  .menu-toggle { display: flex; }
   .sidebar {
     position: fixed; left: 0; top: 0; transform: translateX(-100%);
     transition: transform .25s var(--ease); z-index: 50; width: min(var(--sidebar-w), 84vw);
   }
   .sidebar.open { transform: translateX(0); }
+  .bottom-nav {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
+    background: var(--card); border-top: 1px solid var(--line);
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -4px 20px rgba(120, 60, 50, .1);
+  }
   .content {
-    padding: calc(78px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
-             calc(50px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    /* Antes este padding compensaba el botón ☰ flotante; ahora que la
+       navegación vive abajo, arriba sobra con el espacio normal y abajo hay
+       que dejar sitio para la barra inferior fija. */
+    padding: calc(20px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right))
+             calc(84px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
   }
   .card { padding: 16px 16px; }
+  .card + .card { margin-top: 14px; }
+  .topbar { align-items: flex-start; margin-bottom: 18px; }
   .topbar h2 { font-size: 20px; }
+  /* El botón o grupo de botones de cada sección (el que acompaña al título)
+     pasa a ocupar todo el ancho en su propia fila, en vez de ir apretado
+     junto al título. */
+  .topbar > *:not(:first-child) { width: 100%; }
   .btn, .tab-btn { min-height: 44px; }
   .nav-link { min-height: 44px; font-size: 14.5px; }
   .chip { min-height: 38px; }
@@ -498,14 +520,38 @@ table.table tr:hover td { background: var(--bg-alt); }
   .input, input, select, textarea,
   select.input, textarea.input, input.input { font-size: 16px; }
   /* Tablas anchas (invitados, presupuesto) se desplazan en vez de romper la pantalla. */
-  .card { overflow-x: auto; }
-  .menu-toggle { top: calc(14px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left)); }
+  .card { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table.table { font-size: 12.8px; }
   .sidebar { padding-top: env(safe-area-inset-top); }
-  .barra-seleccion { bottom: calc(8px + env(safe-area-inset-bottom)); }
+  /* La barra de selección (Mesas) y el modal quedan por encima de la barra
+     inferior, no tapados por ella. */
+  .barra-seleccion { bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+  /* Filtros (Invitados) en una sola columna: más fácil de tocar que varios
+     controles angostos peleando por espacio en una fila. */
+  .filters { flex-direction: column; align-items: stretch; }
+
+  /* Las 4 tarjetas de cifras (Inicio, Presupuesto) en 2x2 en vez de en una
+     sola columna: se leen de un vistazo, como en el panel de una app. */
+  .grid.grid-kpi { grid-template-columns: repeat(2, 1fr); }
+
+  /* Modales como hoja que sube desde abajo, en vez de una ventana flotando
+     en el centro: es como se ven los formularios en una app de celular. */
+  .modal-backdrop { align-items: flex-end; padding: 0; }
+  .modal {
+    width: 100%; max-width: 100%; max-height: 88vh; border-radius: 20px 20px 0 0;
+    padding: 14px 18px calc(20px + env(safe-area-inset-bottom));
+    animation: hojaSube .22s var(--ease-spring);
+  }
+  .modal::before {
+    content: ""; display: block; width: 36px; height: 4px; border-radius: 99px;
+    background: var(--line); margin: 0 auto 14px;
+  }
 }
+@keyframes hojaSube { from { transform: translateY(100%); } to { transform: translateY(0); } }
 
 @media print {
-  .menu-toggle, .sidebar, .sidebar-overlay, .toast, .modal-backdrop, .no-print { display: none !important; }
+  .sidebar, .sidebar-overlay, .bottom-nav, .toast, .modal-backdrop, .no-print { display: none !important; }
   .app-shell { display: block; }
   .content { padding: 0; }
   body { background: #fff; color: #000; font-size: 12px; }

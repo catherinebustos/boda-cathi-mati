@@ -186,7 +186,7 @@ const ModPresupuesto = (() => {
     const pctAbono = 0;
     return `
       ${tabs()}
-      <div class="grid cols-4">
+      <div class="grid cols-4 grid-kpi">
         <div class="card kpi"><div class="value">${Utils.formatCLP(c.costoTotal)}</div><div class="label">costo total de la boda</div></div>
         <div class="card kpi"><div class="value">${Utils.formatCLP(c.saldoFondo)}</div><div class="label">disponible en el fondo</div></div>
         <div class="card kpi"><div class="value">${Utils.formatCLP(c.faltaReunir)}</div><div class="label">falta reunir</div></div>

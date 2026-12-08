@@ -13,6 +13,15 @@ const MODULOS = [
   { id: "config", label: "Configuración", icon: "settings", grupo: "Sistema", fase: 1 },
 ];
 
+// Las 4 secciones de uso más frecuente, para la barra inferior del celular
+// (como una app real) + "Más" para llegar a las demás desde el menú lateral.
+const NAV_MOVIL = [
+  { id: "inicio", label: "Inicio", icon: "home" },
+  { id: "invitados", label: "Invitados", icon: "users" },
+  { id: "mesas", label: "Mesas", icon: "table" },
+  { id: "presupuesto", label: "Presupuesto", icon: "wallet" },
+];
+
 const RENDERERS = {
   config: () => ModConfig.render(document.getElementById("view-root")),
   calendario: () => ModCalendario.render(document.getElementById("view-root")),
@@ -87,21 +96,32 @@ function renderSidebar() {
 function cerrarSidebarMobile() {
   document.getElementById("sidebar")?.classList.remove("open");
   document.getElementById("sidebarOverlay")?.classList.remove("show");
-  document.getElementById("menuToggle")?.setAttribute("aria-expanded", "false");
 }
 function abrirSidebarMobile() {
   document.getElementById("sidebar")?.classList.add("open");
   document.getElementById("sidebarOverlay")?.classList.add("show");
-  document.getElementById("menuToggle")?.setAttribute("aria-expanded", "true");
 }
 function wireSidebarMobile() {
-  const mt = document.getElementById("menuToggle");
-  if (mt) mt.innerHTML = Icon("menu");
-  document.getElementById("menuToggle")?.addEventListener("click", () => {
-    const abierto = document.getElementById("sidebar")?.classList.contains("open");
-    if (abierto) cerrarSidebarMobile(); else abrirSidebarMobile();
-  });
   document.getElementById("sidebarOverlay")?.addEventListener("click", cerrarSidebarMobile);
+}
+
+// Barra inferior del celular: 4 accesos directos + "Más" (abre el menú
+// lateral completo con las demás secciones). Reemplaza al botón ☰ flotante.
+function renderBottomNav() {
+  const el = document.getElementById("bottomNav");
+  if (!el) return;
+  const activa = rutaActual();
+  const esMas = !NAV_MOVIL.some((m) => m.id === activa);
+  el.innerHTML = NAV_MOVIL.map((m) => `
+      <div class="bottom-nav-item ${m.id === activa ? "active" : ""}" role="link" tabindex="0"
+           onclick="location.hash='${m.id}'" onkeydown="if(event.key==='Enter')location.hash='${m.id}'">
+        ${Icon(m.icon)}<span>${m.label}</span>
+      </div>`).join("") + `
+      <div class="bottom-nav-item ${esMas ? "active" : ""}" role="button" tabindex="0" id="bottomNavMas"
+           onkeydown="if(event.key==='Enter')abrirSidebarMobile()">
+        ${Icon("menu")}<span>Más</span>
+      </div>`;
+  document.getElementById("bottomNavMas")?.addEventListener("click", abrirSidebarMobile);
 }
 
 function abrirFotoPortada() {
@@ -300,7 +320,7 @@ async function vistaInicio() {
         </div>
       </div>
 
-      <div class="grid cols-4">
+      <div class="grid cols-4 grid-kpi">
         <div class="card kpi">
           <div class="value">${dias >= 0 ? dias : 0}</div>
           <div class="label">días para el gran día</div>
@@ -377,6 +397,7 @@ async function vistaInicio() {
 
 function render() {
   renderSidebar();
+  renderBottomNav();
   const id = rutaActual();
   const modulo = MODULOS.find((m) => m.id === id) || MODULOS[0];
 
